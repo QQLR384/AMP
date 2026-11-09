@@ -28,8 +28,8 @@ class QMAP_Tensor_Dataset(Dataset):
         tensor_path = os.path.join(TENSORS_DIR, self.seq_to_pt[sequence])
         geom_data = torch.load(tensor_path, weights_only=True)
         
-        # Ultimate verification: Completely ignore file content, force coordinates to all zeros
-        coords = torch.zeros(len(sequence), 3).float()
+        # We only pass dummy coordinates here to maintain compatibility with the dataset interface.
+        coords = torch.zeros(len(sequence), 3).float()    
         
         vec_sidechain = geom_data['vec_sidechain'].float()
         dihedrals = geom_data['dihedrals'].float()

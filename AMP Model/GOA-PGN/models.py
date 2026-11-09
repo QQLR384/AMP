@@ -62,22 +62,25 @@ class ZeroParamPhysGraph(nn.Module):
         self.gamma = nn.Parameter(torch.zeros(1))
 
     def forward(self, h_1d, coords, vec_sidechain, mask):
-        # Keep the distance calculation exactly as is
-        diff = coords.unsqueeze(2) - coords.unsqueeze(1)
-        dist = torch.sqrt(torch.sum(diff**2, dim=-1) + 1e-6)
+        # --- Distance-Agnostic Formulation ---
+        # We explicitly omit 3D pairwise distances (dist) to bypass conformational noise.
+        # The topological graph is strictly built upon the relative co-orientations of side-chains.
         
         v_i = F.normalize(vec_sidechain.unsqueeze(2), dim=-1)
         v_j = F.normalize(vec_sidechain.unsqueeze(1), dim=-1)
         cos_sim = torch.sum(v_i * v_j, dim=-1)
         
-        adj = torch.exp(-dist / 3.0) * F.relu(cos_sim)
+        # Adjacency matrix is derived PURELY from topological orientation
+        adj = F.relu(cos_sim)
         
+        # Masking padded regions and self-loops
         mask_bool = mask.bool()
         mask_2d = mask_bool.unsqueeze(1) & mask_bool.unsqueeze(2)
-        eye = torch.eye(dist.size(1), device=dist.device).unsqueeze(0).bool()
+        eye = torch.eye(adj.size(1), device=adj.device).unsqueeze(0).bool()
         
         adj = adj.masked_fill(~mask_2d | eye, 0.0)
         
+        # Row-wise degree normalization
         deg = adj.sum(dim=-1, keepdim=True).clamp(min=1e-6)
         adj_norm = adj / deg
         
