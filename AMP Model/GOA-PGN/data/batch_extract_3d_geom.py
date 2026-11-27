@@ -8,7 +8,7 @@ from tqdm import tqdm
 from transformers import AutoTokenizer, EsmForProteinFolding
 import traceback
 
-# 🌟 开启 TF32 矩阵乘法加速 (RTX 30/40 系显卡必备)
+#  开启 TF32 矩阵乘法加速 (RTX 30/40 系显卡必备)
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 
@@ -94,7 +94,7 @@ COORDS_DIR = os.path.join(BASE_DIR, "tensors")
 CSV_MAP_PATH = os.path.join(BASE_DIR, "sequence_to_tensor_mapping.csv")
 
 os.makedirs(COORDS_DIR, exist_ok=True)
-print("✅ 离线模式已启用，模型路径:", MODEL_DIR)
+print(" 离线模式已启用，模型路径:", MODEL_DIR)
 
 # =========================================================
 # 2. 数据准备与长度过滤
@@ -110,7 +110,7 @@ raw_df = raw_df[(raw_df['SEQUENCE'].str.len() >= 5) & (raw_df['SEQUENCE'].str.le
 
 unique_sequences = raw_df['SEQUENCE'].astype(str).unique().tolist()
 unique_sequences.sort(key=len)
-print(f"✅ 过滤异常长度后，大肠杆菌总计需处理序列数: {len(unique_sequences)}")
+print(f" 过滤异常长度后，大肠杆菌总计需处理序列数: {len(unique_sequences)}")
 
 # =========================================================
 # 3. 历史记录与断点续传 
@@ -120,9 +120,9 @@ if os.path.exists(CSV_MAP_PATH):
     try:
         existing_df = pd.read_csv(CSV_MAP_PATH)
         processed_hashes = set(existing_df['hash_filename'].str.replace('.pt', '', regex=False))
-        print(f"🔄 检测到历史记录！已恢复 {len(processed_hashes)} 条已完成的映射数据。")
+        print(f" 检测到历史记录！已恢复 {len(processed_hashes)} 条已完成的映射数据。")
     except Exception as e:
-        print(f"⚠️ 读取历史映射表失败，报错: {e}")
+        print(f" 读取历史映射表失败，报错: {e}")
 else:
     with open(CSV_MAP_PATH, "w", encoding="utf-8") as f:
         f.write("sequence,hash_filename\n")
@@ -157,14 +157,22 @@ with open(CSV_MAP_PATH, "a", encoding="utf-8") as csv_file:
                 outputs = model(**inputs)
                 
                 # 从 GPU 转移到 CPU，释放显存准备做高精度几何计算
-                positions = outputs.positions[0].cpu()
+                positions = outputs.positions[-1, 0].cpu()
                 plddt = outputs.plddt[0].cpu()
+
+                L = len(seq)
+                assert positions.shape == (L, 14, 3), f"positions 形状异常: {positions.shape}"
 
                 if torch.isnan(positions).any() or torch.isinf(positions).any():
                     continue
 
                 # 核心：在 CPU 内存中直接完成几何特征运算，防止 GPU 的 TF32 带来运算误差
                 geo_features = geo_extractor.extract_features(positions)
+
+                # 存盘前校验输出维度，防止出现维度错位
+                assert geo_features["pos_CA"].shape == (L, 3)
+                assert geo_features["vec_sidechain"].shape == (L, 3)
+                assert geo_features["dihedrals"].shape == (L, 4)
                 
                 # 由于此时张量已经在 CPU 上，仅调用 .clone() 防止底层的巨大显存张量引用泄露
                 final_data = {
@@ -189,7 +197,7 @@ with open(CSV_MAP_PATH, "a", encoding="utf-8") as csv_file:
 
             except RuntimeError as e:
                 if "out of memory" in str(e).lower():
-                    print(f"\n⚠️ 显存不足，跳过序列 {seq[:15]}...")
+                    print(f"\n 显存不足，跳过序列 {seq[:15]}...")
                     # 仅在真正 OOM 时清空缓存
                     torch.cuda.empty_cache() 
                     continue
@@ -200,4 +208,4 @@ with open(CSV_MAP_PATH, "a", encoding="utf-8") as csv_file:
                 print(f"\n❌ 序列 {seq[:15]}... 出错: {e}")
                 traceback.print_exc()
 
-print(f"\n✅ 几何特征张量提取完毕！保存在: {COORDS_DIR}")
+print(f"\n 几何特征张量提取完毕！保存在: {COORDS_DIR}")
